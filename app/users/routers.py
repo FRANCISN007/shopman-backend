@@ -19,6 +19,8 @@ import os
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+from app.core.timezone import now_wat, to_wat
+
 
 
 
@@ -26,7 +28,6 @@ router = APIRouter()
 
 
 LAGOS_TZ = ZoneInfo("Africa/Lagos")
-now_lagos = datetime.now(LAGOS_TZ)
 
 ADMIN_PASSWORD = os.environ.get('ADMIN_PASSWORD')
 
@@ -159,9 +160,14 @@ def login(
         if not license_key:
             raise HTTPException(status_code=403, detail="No active license for this business")
 
-        if license_key.expiration_date < now_lagos:
+        current_time = now_wat()
+        expiration_time = to_wat(license_key.expiration_date)
 
-            raise HTTPException(status_code=403, detail="Business license expired")
+        if expiration_time <= current_time:
+            raise HTTPException(
+                status_code=403,
+                detail="Business license expired. Please contact the administrator for renewal."
+            )
 
         business_id = business.id
 

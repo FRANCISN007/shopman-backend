@@ -13,6 +13,9 @@ from app.business.models import Business  # New import for business info
 from dotenv import load_dotenv
 import os
 
+from app.license.models import LicenseKey
+from app.core.timezone import now_wat, to_wat
+
 load_dotenv()
 
 SECRET_KEY = os.getenv("SECRET_KEY")
@@ -79,31 +82,69 @@ def get_current_user(
     # Normalize roles
     roles = [r.strip().lower() for r in user.roles.split(",")] if user.roles else ["user"]
 
-    # Determine effective business_id
+    # -------------------------------------------------
+# BUSINESS AND LICENSE VALIDATION
+# -------------------------------------------------
+
     if "super_admin" not in roles:
+
         if user.business_id is None:
             raise HTTPException(
                 status_code=403,
-                detail="Current admin user has no business assigned"
+                detail="User has no business assigned"
             )
 
-        # Use business_id from token if valid, otherwise DB value
-        effective_business_id = business_id_from_token or int(user.business_id)
+        effective_business_id = (
+            business_id_from_token
+            or int(user.business_id)
+        )
 
-        # Ensure it matches DB
         if int(user.business_id) != effective_business_id:
             raise HTTPException(
                 status_code=403,
                 detail="User does not belong to this business"
             )
 
-        # Confirm business exists and is active
-        business = db.query(Business).filter(Business.id == effective_business_id).first()
+        business = (
+            db.query(Business)
+            .filter(Business.id == effective_business_id)
+            .first()
+        )
+
         if not business or not business.is_license_active:
-            raise HTTPException(status_code=403, detail="Business not found or inactive")
+            raise HTTPException(
+                status_code=403,
+                detail="Business not found or inactive"
+            )
+
+        # Find the latest active license
+        license_record = (
+            db.query(LicenseKey)
+            .filter(
+                LicenseKey.business_id == effective_business_id,
+                LicenseKey.is_active == True
+            )
+            .order_by(LicenseKey.expiration_date.desc())
+            .first()
+        )
+
+        if not license_record:
+            raise HTTPException(
+                status_code=403,
+                detail="No active license found. Please renew your license."
+            )
+
+        # Check expiration using current WAT time
+        current_time = now_wat()
+        expiration_time = to_wat(license_record.expiration_date)
+
+        if expiration_time <= current_time:
+            raise HTTPException(
+                status_code=403,
+                detail="Business license expired. Please renew your license."
+            )
 
     else:
-        # Super admin has no business
         business = None
         effective_business_id = None
 
