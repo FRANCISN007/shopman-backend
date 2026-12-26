@@ -156,8 +156,14 @@ def run_auto_backup():
             print("PG_DUMP LOG:", result.stderr[-5000:])
 
         if result.returncode != 0:
+            error_message = result.stderr or result.stdout or "No error details returned"
+
+            print("========== PG_DUMP FAILURE ==========")
+            print(error_message)
+            print("=====================================")
+
             raise RuntimeError(
-                f"pg_dump failed with exit code {result.returncode}"
+                f"pg_dump failed: {error_message[-3000:]}"
             )
 
         # Check file exists.
